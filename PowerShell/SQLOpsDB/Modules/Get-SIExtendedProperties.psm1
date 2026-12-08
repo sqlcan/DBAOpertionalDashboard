@@ -4,9 +4,8 @@ Get-SIExtendedProperties
 
 .DESCRIPTION 
 Get-SIExtendedProperties collect information from server or database for key
-property definitions.  For server required properties are EnvironmentType, 
-MachineType, ServerType, ActiveNode, and PassiveNode.  For database only has
-single required property, ApplicationName.
+property definitions.  For server required properties are EnvironmentType.
+The database required property is ApplicationName and ApplicationOwner.
 
 .PARAMETER ServerInstance
 Server instance from which to capture the jobs and their execution history..
@@ -34,6 +33,8 @@ Date       Version Comments
 2022.10.31 0.00.04 Added support to pull custom extended properties on master
                    database.
 				   Expended the error handling reporting.
+2026.12.08 0.00.05 Removed requirement for MachineType, ServerType, and ActiveNode
+                   extended properties.
 #>
 function Get-SIExtendedProperties
 {
@@ -53,8 +54,8 @@ function Get-SIExtendedProperties
     }
     
     $ModuleName = 'Get-SIExtendedProperties'
-    $ModuleVersion = '0.00.04'
-    $ModuleLastUpdated = 'October 31, 2022'
+    $ModuleVersion = '0.00.05'
+    $ModuleLastUpdated = 'Dec. 8, 2026'
 
     try
     {
@@ -86,8 +87,7 @@ function Get-SIExtendedProperties
 
 		if ($CustomProperties)
 		{
-			# When executing with swithc CustomProperties, we do not want user to 
-			# change database name from default 'master'.
+            # Customer properties are only supported on the master database.
 			$Database = 'master'
 		}
 
@@ -98,16 +98,14 @@ function Get-SIExtendedProperties
 				$TSQL = "SELECT name AS PropertyName, value AS Value
 						   FROM $SchemaPrefix.extended_properties
 						  WHERE class = 0
-						    AND name in ('EnvironmentType','MachineType','ServerType', 'ActiveNode')
-						     OR name like 'PassiveNode%'"
+						    AND name = 'EnvironmentType'"
 			}
 			else
 			{
 				$TSQL = "SELECT name AS PropertyName, value AS Value
 				           FROM $SchemaPrefix.extended_properties
 				          WHERE class = 0
-				            AND name NOT in ('EnvironmentType','MachineType','ServerType', 'ActiveNode')
-				            AND name NOT like 'PassiveNode%'"
+				            AND name = 'EnvironmentType'"
 			}
         }
         else
@@ -115,7 +113,7 @@ function Get-SIExtendedProperties
             $TSQL = "SELECT name AS PropertyName, value AS Value
                     FROM $SchemaPrefix.extended_properties
                     WHERE class = 0
-                    AND name in ('ApplicationName')"
+                    AND name in ('ApplicationName','ApplicationOwner')"
         }
 
         Write-StatusUpdate -Message $TSQL -IsTSQL
@@ -128,9 +126,9 @@ function Get-SIExtendedProperties
 
 		if ($Database -eq 'master')
 		{
-			if (!($RowCount -ge 4) -and !($CustomProperties))
+			if (($RowCount -eq 0) -and !($CustomProperties))
 			{
-				Write-StatusUpdate -Message "Failed to find one or more of the required extended properties (EnvironmentType, MachineType, ServerType, and ActiveNode) on [$ServerInstance]." -WriteToDB
+				Write-StatusUpdate -Message "Failed to find the required extended property (EnvironmentType) on [$ServerInstance]." -WriteToDB
 				Write-Output $Global:Error_FailedToComplete
 				return
 			}
@@ -139,7 +137,7 @@ function Get-SIExtendedProperties
 		{
 			if ($RowCount -eq 0)
 			{
-				# Application Name will not be a required property.  ApplicationName is collected
+				# Application Name will not be a required property.  ApplicationName and ApplicationOwner is collected
 				# with Get-SIDatabase.   This command-let supports it for query purpose nothing more.
 			}
 		}
