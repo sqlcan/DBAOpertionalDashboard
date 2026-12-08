@@ -4,7 +4,7 @@ Get-SISQLProperties
 
 .DESCRIPTION 
 Get-SISQLProperties collect fixed sql server instance properties to report back.
-Such as IsClustered, Edition, and ProductVersion.
+Such as IsClustered, IsAG, Edition, and ProductVersion.
 
 .PARAMETER ServerInstance
 Server instance from which to capture the data.
@@ -29,6 +29,8 @@ Date       Version Comments
 2020.03.12 0.00.01 Initial Version
 2022.11.25 0.00.03 Changed build information to integer to match Get-SQLOpSQLPropeties
                    Added SQL 2022 build support.
+2026.12.08 0.00.05 Added SQL 2025 build support and check for HADR
+                   (Always On Availability Groups).
 #>
 function Get-SISQLProperties
 {
@@ -44,14 +46,15 @@ function Get-SISQLProperties
     }
     
     $ModuleName = 'Get-SISQLProperties'
-    $ModuleVersion = '0.00.03'
-    $ModuleLastUpdated = 'November 25, 2022'
+    $ModuleVersion = '0.00.05'
+    $ModuleLastUpdated = 'December 8, 2026'
 
     try
     {
         Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated)"
 
         $TSQL = "SELECT   SERVERPROPERTY('IsClustered') AS IsClustered
+                        , SERVERPROPERTY('IsHadrEnabled') AS IsAG
                         , SERVERPROPERTY('Edition') AS SQLEdition
                         , SERVERPROPERTY('ProductVersion') AS SQLBuild"
         Write-StatusUpdate -Message $TSQL -IsTSQL
@@ -67,6 +70,7 @@ function Get-SISQLProperties
         $HashTable.Add('SQLVersion','')        
         $HashTable.Add('SQLEdition',$Results.SQLEdition)
         $HashTable.Add('IsClustered',$Results.IsClustered)
+        $HashTable.Add('IsAG',$Results.IsAG)
         $HashTable.Add('SQLBuild_Full',$Results.SQLBuild)
 
         #Build the SQL Server Version and Windows Version Details
@@ -126,6 +130,10 @@ function Get-SISQLProperties
 			16
             {
                 $SQLVersion += ' 2022'
+            }
+			17
+            {
+                $SQLVersion += ' 2025'
             }
         }
 
