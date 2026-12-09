@@ -18,7 +18,7 @@ E.g. "Enterprise Edition"
 .PARAMETER ServerType
 Virtual? or Physical?
 
-.PARAMETER ServerEnviornment
+.PARAMETER ServerEnvironment
 Prod? or Test?
 
 .INPUTS
@@ -37,7 +37,7 @@ Add a new instance with name Inst01 mapping to ServerA with all the key properti
 .NOTES
 Date       Version Comments
 ---------- ------- ------------------------------------------------------------------
-????.??.?? 0.01    Inital Version
+????.??.?? 0.01    Initial Version
 2017.02.21 0.02    Added additional checks when adding an instance; if script cannot
                    find server or cluster name, instance addition fails with
                    appropriate recorded in error log.
@@ -48,6 +48,7 @@ Date       Version Comments
 				   Supports FQDN.
 				   Updated error handling.
 				   Refactored the code.
+2026.12.09 1.00.01 Updated documentation and fixed typo in ServerEnvironment parameter.
 #>
 
 function Add-SQLOpSQLInstance
@@ -59,7 +60,7 @@ function Add-SQLOpSQLInstance
     [Parameter(Position=2, Mandatory=$true)] [int]$SQLServer_Build,
     [Parameter(Position=3, Mandatory=$true)] [string]$SQLEdition,
     [Parameter(Position=4, Mandatory=$true)] [string]$ServerType,
-    [Parameter(Position=5, Mandatory=$true)] [string]$ServerEnviornment
+    [Parameter(Position=5, Mandatory=$true)] [string]$ServerEnvironment
     )
 
 	if ((Initialize-SQLOpsDB) -eq $Global:Error_FailedToComplete)
@@ -69,8 +70,8 @@ function Add-SQLOpSQLInstance
     }
 
     $ModuleName = 'Add-SQLOpSQLInstance'
-    $ModuleVersion = '1.00.00'
-    $ModuleLastUpdated = 'Nov. 28, 2021'
+    $ModuleVersion = '1.00.01'
+    $ModuleLastUpdated = 'December 9, 2026'
 
 	Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated)"
 	$ServerInstanceParts = Split-Parts -ServerInstance $ServerInstance
@@ -136,12 +137,12 @@ function Add-SQLOpSQLInstance
         }
 
         if ($SQLClusterID -ne 0)
-        { # This is a cluster and the instance defination does not exist.
-			$TSQL = "INSERT INTO dbo.SQLInstances (SQLInstanceName, ServerID, SQLClusterID, SQLInstanceVersionID, SQLInstanceBuild, SQLInstanceEdition, SQLInstanceType, SQLInstanceEnviornment) VALUES ('$SQLInstanceName', null, $SQLClusterID, $SQLVersionID, $SQLServer_Build, '$SQLEdition', '$ServerType', '$ServerEnviornment')"
+        { # This is a cluster and the instance definition does not exist.
+			$TSQL = "INSERT INTO dbo.SQLInstances (SQLInstanceName, ServerID, SQLClusterID, SQLInstanceVersionID, SQLInstanceBuild, SQLInstanceEdition, SQLInstanceType, SQLInstanceEnvironment) VALUES ('$SQLInstanceName', null, $SQLClusterID, $SQLVersionID, $SQLServer_Build, '$SQLEdition', '$ServerType', '$ServerEnvironment')"
         }
         elseif ($ServerID -ne 0)
         {
-			$TSQL = "INSERT INTO dbo.SQLInstances (SQLInstanceName, ServerID, SQLClusterID, SQLInstanceVersionID, SQLInstanceBuild, SQLInstanceEdition, SQLInstanceType, SQLInstanceEnviornment) VALUES ('$SQLInstanceName', $ServerID, null, $SQLVersionID, $SQLServer_Build, '$SQLEdition', '$ServerType', '$ServerEnviornment')"			
+			$TSQL = "INSERT INTO dbo.SQLInstances (SQLInstanceName, ServerID, SQLClusterID, SQLInstanceVersionID, SQLInstanceBuild, SQLInstanceEdition, SQLInstanceType, SQLInstanceEnvironment) VALUES ('$SQLInstanceName', $ServerID, null, $SQLVersionID, $SQLServer_Build, '$SQLEdition', '$ServerType', '$ServerEnvironment')"			
         }
 
 		Write-StatusUpdate -Message $TSQL -IsTSQL

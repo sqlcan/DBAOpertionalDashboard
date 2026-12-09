@@ -18,7 +18,7 @@ E.g. "Enterprise Edition"
 .PARAMETER ServerType
 Virtual? or Physical?
 
-.PARAMETER ServerEnviornment
+.PARAMETER ServerEnvironment
 Prod? or Test?
 
 .PARAMETER EnableMonitoring
@@ -38,7 +38,7 @@ Update-SQLOpSQLInstance -ServerInstance "CotosoSQL1.Lab.Local\SQL1"
 -SQLVersion "Microsoft SQL Server 2008 R2" -SQLServer_Build 4567
 -SQLEdition "Enterprise Edition" -ServerType Physical -ServerEnvironment Test
 
-Update server ifnormation.
+Update server information.
 
 .EXAMPLE
 Update-SQLOpSQLInstance -ServerInstance "CotosoSQL1.Lab.Local\SQL1" -DisableMonitoring
@@ -54,6 +54,7 @@ Enable monitoring for the instance and all its components.
 Date       	Version Comments
 ---------- 	------- ------------------------------------------------------------------
 2021.11.28	1.00.00	Initial Version.
+2026.12.09	1.00.01	Updated documentation and fixed typo in ServerEnvironment parameter.
 #>
 
 <# Future Notes
@@ -76,7 +77,7 @@ function Update-SQLOpSQLInstance
     [Parameter(ParameterSetName='ServerInstance',Position=2, Mandatory=$true)] [int]$SQLServer_Build,
     [Parameter(ParameterSetName='ServerInstance',Position=3, Mandatory=$true)] [string]$SQLEdition,
     [Parameter(ParameterSetName='ServerInstance',Position=4, Mandatory=$true)] [string]$ServerType,
-    [Parameter(ParameterSetName='ServerInstance',Position=5, Mandatory=$true)] [string]$ServerEnviornment,
+    [Parameter(ParameterSetName='ServerInstance',Position=5, Mandatory=$true)] [string]$ServerEnvironment,
 	[Parameter(ParameterSetName='EnableMonitoring',Position=1, Mandatory=$true)] [switch]$EnableMonitoring,
 	[Parameter(ParameterSetName='DisableMonitoring',Position=1, Mandatory=$true)] [switch]$DisableMonitoring
     )
@@ -88,8 +89,8 @@ function Update-SQLOpSQLInstance
     }
 
     $ModuleName = 'Update-SQLOpSQLInstance'
-    $ModuleVersion = '1.00.00'
-    $ModuleLastUpdated = 'Nov. 28, 2021'
+    $ModuleVersion = '1.00.01'
+    $ModuleLastUpdated = 'December 9, 2026'
 
 	Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated)"
 	$ServerInstanceParts = Split-Parts -ServerInstance $ServerInstance
@@ -189,7 +190,7 @@ function Update-SQLOpSQLInstance
 						    SQLInstanceBuild = $SQLServer_Build, 
 							SQLInstanceEdition = '$SQLEdition',
 							SQLInstanceType = '$ServerType',
-							SQLInstanceEnviornment = '$ServerEnviornment',
+							SQLInstanceEnvironment = '$ServerEnvironment',
 							LastUpdated = GETDATE()
 					  WHERE SQLInstanceName = '$SQLInstanceName'
 					    AND "
