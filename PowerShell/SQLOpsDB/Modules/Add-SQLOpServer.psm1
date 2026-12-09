@@ -23,6 +23,15 @@ Number of Logical Cores
 .PARAMETER IsPhysical
 Bit Value for 1 = Physical, 0 = Virtual
 
+.PARAMETER Memory
+Memory Size in MB
+
+.PARAMETER PageFile
+Page File Size in MB
+
+.PARAMETER IPAddress
+IP Address of the server.
+
 .PARAMETER Internal
 If the internal ID parameter is required for additional work.
 
@@ -47,6 +56,7 @@ Date       Version Comments
                    Added alias for computer name.
            2.00.01 Fixed a bug with how server name was being checked. 
 2022.10.31 2.00.03 Added support for memory and page file size.
+2026.12.08 2.00.04 Added support for IPAddress parameter.
 #>
 
 function Add-SQLOpServer
@@ -63,7 +73,8 @@ function Add-SQLOpServer
     [Parameter(Position=5, Mandatory=$true)] [int]$IsPhysical,
 	[Parameter(Position=6, Mandatory=$true)] [int]$Memory,
     [Parameter(Position=7, Mandatory=$true)] [int]$PageFile,
-    [Parameter(Position=8, Mandatory=$false, DontShow)] [switch]$Internal
+    [Parameter(Position=8, Mandatory=$false)] [string]$IPAddress,
+    [Parameter(Position=9, Mandatory=$false, DontShow)] [switch]$Internal
     )
 
     if ((Initialize-SQLOpsDB) -eq $Global:Error_FailedToComplete)
@@ -73,8 +84,8 @@ function Add-SQLOpServer
     }
     
     $ModuleName = 'Add-SQLOpServer'
-    $ModuleVersion = '2.00.03'
-    $ModuleLastUpdated = 'October 31, 2022'
+    $ModuleVersion = '2.00.04'
+    $ModuleLastUpdated = 'December 8, 2026'
 
     try
     {
@@ -120,8 +131,8 @@ function Add-SQLOpServer
         
         $OperatingSystemID = $OSObj.OperatingSystemID
 
-        $TSQL = "INSERT INTO dbo.Servers (ServerName, OperatingSystemID, ProcessorName, NumberOfCores, NumberOfLogicalCores, IsPhysical, Memory_mb, PageFile_mb) 
-                 VALUES ('$($CompObj.ComputerName)', $OperatingSystemID, '$ProcessorName', $NumberOfCores, $NumberOfLogicalCores, $IsPhysical, $Memory, $PageFile)"
+        $TSQL = "INSERT INTO dbo.Servers (ServerName, OperatingSystemID, ProcessorName, NumberOfCores, NumberOfLogicalCores, IsPhysical, Memory_mb, PageFile_mb, IPAddress) 
+                 VALUES ('$($CompObj.ComputerName)', $OperatingSystemID, '$ProcessorName', $NumberOfCores, $NumberOfLogicalCores, $IsPhysical, $Memory, $PageFile, '$IPAddress')"
         Write-StatusUpdate -Message $TSQL
 
         Invoke-Sqlcmd -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `

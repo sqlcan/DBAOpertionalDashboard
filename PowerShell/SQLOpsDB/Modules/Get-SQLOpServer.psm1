@@ -34,6 +34,8 @@ Date       Version Comments
            2.00.01 Exposed Operating system details.
            2.00.02 Added ability to return full server list.
 2022.10.31 2.00.04 Added support to return current memory and page file size info.
+2026.12.08 2.00.05 Added support to return IPAddress information.
+
 #>
 
 function Get-SQLOpServer
@@ -55,8 +57,8 @@ function Get-SQLOpServer
     }
     
     $ModuleName = 'Get-SQLOpServer'
-    $ModuleVersion = '2.00.04'
-    $ModuleLastUpdated = 'October 31, 2022'
+    $ModuleVersion = '2.00.05'
+    $ModuleLastUpdated = 'December 8, 2026'
 
     if (($PSCmdlet.ParameterSetName -eq 'List') -and (!($PSBoundParameters.ListAvailable)))
     {
@@ -70,7 +72,7 @@ function Get-SQLOpServer
         if ($Internal)
         {
             $TSQL = "SELECT S.ServerID, ServerName AS ComputerName, OS.OperatingSystemName, ProcessorName,
-                            NumberOfCores, NumberOfLogicalCores, Memory_mb, PageFile_mb, IsMonitored, DiscoveryOn, LastUpdated
+                            NumberOfCores, NumberOfLogicalCores, Memory_mb, PageFile_mb, IPAddress, IsMonitored, DiscoveryOn, LastUpdated
                        FROM dbo.Servers S
                        JOIN dbo.OperatingSystems OS ON S.OperatingSystemID = OS.OperatingSystemID "
         }

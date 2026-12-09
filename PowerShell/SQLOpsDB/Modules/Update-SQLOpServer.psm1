@@ -43,6 +43,7 @@ Date       Version Comments
                    Updated function name.
                    Added alias for computer name.
 2022.10.31 2.00.02 Added support for memory and page file size.
+2026.12.08 2.00.03 Added support for IPAddress parameter.
 #>
 function Update-SQLOpServer
 {
@@ -58,7 +59,8 @@ function Update-SQLOpServer
     [Parameter(Position=5, Mandatory=$true)] [int]$IsPhysical,
 	[Parameter(Position=6, Mandatory=$true)] [int]$Memory,
     [Parameter(Position=7, Mandatory=$true)] [int]$PageFile,
-    [Parameter(Position=8, Mandatory=$false, DontShow)] [switch]$Internal
+    [Parameter(Position=8, Mandatory=$true)] [string]$IPAddress,
+    [Parameter(Position=9, Mandatory=$false, DontShow)] [switch]$Internal
     )
 
     if ((Initialize-SQLOpsDB) -eq $Global:Error_FailedToComplete)
@@ -68,8 +70,8 @@ function Update-SQLOpServer
     }
     
     $ModuleName = 'Update-SQLOpServer'
-    $ModuleVersion = '2.00.02'
-    $ModuleLastUpdated = 'October 31, 2022'
+    $ModuleVersion = '2.00.03'
+    $ModuleLastUpdated = 'December 8, 2026'
 
     try
     {
@@ -122,8 +124,9 @@ function Update-SQLOpServer
                       NumberOfCores = $NumberOfCores,
                          IsPhysical = $IsPhysical,
 						  Memory_mb = $Memory,
-						PageFile_mb = $PageFile
-				  WHERE ServerName = '$($CompObj.ComputerName)'"
+						PageFile_mb = $PageFile,
+						  IPAddress = '$IPAddress'
+				   WHERE ServerName = '$($CompObj.ComputerName)'"
 
         Write-StatusUpdate -Message $TSQL -IsTSQL
 
