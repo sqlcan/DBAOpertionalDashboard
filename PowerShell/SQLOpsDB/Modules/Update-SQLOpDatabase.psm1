@@ -26,11 +26,15 @@ Date        Version Comments
 2022.10.28  0.00.01 Initial Version.
 2022.10.29  0.00.03 Fixed minor bug with data-type miss-match.
 					Updated how staging tables are created and managed.
-2022.10.30	0.00.05 Fixed bug with merge stagement for Database Size updates.
+2022.10.30	0.00.05 Fixed bug with merge statement for Database Size updates.
 					Fixed bug with SQL Version compare.
 2022.10.31	0.00.06 Saved the Application Name for each Database.
 2022.11.28  0.00.07 Added Application Owner.
 2022.11.29  0.00.08 Missed Application Owner in CTE reference.
+2026.12.22  2.00.00 Started collecting database create date, AG information,
+                    file allocated vs used size.  
+
+					Removed the need for AG Database table.
 #>
 function Update-SQLOpDatabase
 {
@@ -47,8 +51,8 @@ function Update-SQLOpDatabase
     }
     
     $ModuleName = 'Update-SQLOpDatabase'
-    $ModuleVersion = '0.00.08'
-    $ModuleLastUpdated = 'November 29, 2022'
+    $ModuleVersion = '2.00.00'
+    $ModuleLastUpdated = 'December 22, 2026'
    
     try
     {
@@ -66,7 +70,7 @@ function Update-SQLOpDatabase
         # Step 1 : Validate the Data Object.
 		$FirstRecord = $Data[0]
 
-		if (([String]::IsNullOrEmpty($FirstRecord['AGGuid'])) -or ([String]::IsNullOrEmpty($FirstRecord['DatabaseName'])))
+		if (([String]::IsNullOrEmpty($FirstRecord['AGGuid'])) -and ([String]::IsNullOrEmpty($FirstRecord['DatabaseName'])))
 		{
             Write-StatusUpdate "Failed to update database information for [$ServerInstance] in SQLOpsDB." -WriteToDB
 			Write-StatusUpdate "Dataset provided is invalid." -WriteToDB
@@ -109,20 +113,24 @@ function Update-SQLOpDatabase
 
 		# Step 4 : Database Update.
 		$TSQL = "WITH CTE AS
-				( SELECT DISTINCT SQLInstanceID, DatabaseName, DatabaseState, A.ApplicationID
+				( SELECT DISTINCT SQLInstanceID, DatabaseName, DatabaseState, A.ApplicationID, CreatedDate, AGGuid, DatabaseOwnership, DatabaseClassification
 					FROM Staging.Databases D
 					JOIN dbo.Application A
 					  ON D.ApplicationName = A.ApplicationName
 				   WHERE ProcessID = $ProcessID)
 				MERGE dbo.Databases AS Target
-				USING (SELECT SQLInstanceID, DatabaseName, DatabaseState, ApplicationID FROM CTE) AS Source (SQLInstanceID, DatabaseName, DatabaseState, ApplicationID)
+				USING (SELECT SQLInstanceID, DatabaseName, DatabaseState, ApplicationID, CreatedDate, AGGuid, DatabaseOwnership, DatabaseClassification FROM CTE) AS Source (SQLInstanceID, DatabaseName, DatabaseState, ApplicationID, CreatedDate, AGGuid, DatabaseOwnership, DatabaseClassification)
 		           ON (Target.SQLInstanceID = Source.SQLInstanceID AND Target.DatabaseName = Source.DatabaseName)
 		        WHEN MATCHED THEN
 			    UPDATE SET Target.LastUpdated = GETDATE(),
 						   Target.DatabaseState = Source.DatabaseState,
+						   Target.CreatedDate = Source.CreatedDate,
+						   Target.AGGuid = Source.AGGuid,
+						   Target.DatabaseOwnership = Source.DatabaseOwnership,
+						   Target.DatabaseClassification = Source.DatabaseClassification,
 						   Target.ApplicationID = Source.ApplicationID
 				WHEN NOT MATCHED THEN
-			    	INSERT (SQLInstanceID, DatabaseName, DatabaseState, ApplicationID, IsMonitored, DiscoveryOn, LastUpdated) VALUES (Source.SQLInstanceID, Source.DatabaseName, Source.DatabaseState, Source.ApplicationID, 1, GetDate(), GetDate());"
+			    	INSERT (SQLInstanceID, DatabaseName, DatabaseState, CreatedDate, ApplicationID, AGGuid, DatabaseOwnership, DatabaseClassification, IsMonitored, DiscoveryOn, LastUpdated) VALUES (Source.SQLInstanceID, Source.DatabaseName, Source.DatabaseState, Source.CreatedDate, Source.ApplicationID, Source.AGGuid, Source.DatabaseOwnership, Source.DatabaseClassification, 1, GetDate(), GetDate());"
 
 		Write-StatusUpdate -Message $TSQL -IsTSQL                    
 		Invoke-SQLCMD -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
@@ -134,7 +142,17 @@ function Update-SQLOpDatabase
 		{
 			# Update database space's catalog, only collect database space information for SQL 2005+.
 			$TSQL = "WITH CTE AS (
-					SELECT D.DatabaseID, SD.FileSize_mb, SD.FileType
+						SELECT D.DatabaseID, SD.DataAllocatedMB AS AllocatedFileSize_mb, SD.DataUsedMB as UsedFileSize_mb, 'Data' AS FileType
+						FROM Staging.Databases SD
+						JOIN dbo.Databases D
+						ON SD.DatabaseName = D.DatabaseName
+						AND SD.SQLInstanceID = D.SQLInstanceID
+						AND D.IsMonitored = 1
+						WHERE SD.ProcessID = $ProcessID
+						
+						UNION ALL
+						
+						SELECT D.DatabaseID, SD.LogAllocatedMB, SD.LogUsedMB, 'Log' AS FileType
 						FROM Staging.Databases SD
 						JOIN dbo.Databases D
 						ON SD.DatabaseName = D.DatabaseName
@@ -142,43 +160,13 @@ function Update-SQLOpDatabase
 						AND D.IsMonitored = 1
 					  WHERE SD.ProcessID = $ProcessID)
 					MERGE dbo.DatabaseSize AS Target
-					USING (SELECT DatabaseID, FileSize_mb, FileType FROM CTE) AS Source (DatabaseID, FileSize_mb, FileType)
+					USING (SELECT DatabaseID, AllocatedFileSize_mb, UsedFileSize_mb, FileType FROM CTE) AS Source (DatabaseID, AllocatedFileSize_mb, UsedFileSize_mb, FileType)
 					ON (Target.DatabaseID = Source.DatabaseID AND Target.DateCaptured = CAST(GetDate() AS DATE) AND Target.FileType = Source.FileType)
 					WHEN MATCHED THEN
-					UPDATE SET FileSize_mb = Source.FileSize_mb
+					UPDATE SET AllocatedFileSize_mb = Source.AllocatedFileSize_mb,
+					           UsedFileSize_mb = Source.UsedFileSize_mb
 					WHEN NOT MATCHED THEN
-					INSERT (DatabaseID, FileType, DateCaptured, FileSize_mb) VALUES (Source.DatabaseID, Source.FileType, GetDate(), Source.FileSize_mb);"
-
-			Write-StatusUpdate -Message $TSQL -IsTSQL                    
-			Invoke-SQLCMD -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
-			  			  -Database $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.Database `
-						  -Query $TSQL -ErrorAction Stop
-		}
-
-		# Step 6 : AG Database Update.
-		if ($SQLProperties.SQLBuild_Major -ge 11)
-		{
-			$TSQL = "  WITH CTE
-							AS (SELECT AGInstanceID, DatabaseID
-								FROM Staging.Databases SD
-								JOIN dbo.Databases D
-									ON SD.DatabaseName = D.DatabaseName
-								AND SD.SQLInstanceID = D.SQLInstanceID
-								AND D.IsMonitored = 1
-								JOIN dbo.AGs A
-								ON SD.AGGuid = A.AGGuid
-								JOIN dbo.AGInstances AGI
-									ON A.AGID = AGI.AGID
-									AND AGI.SQLInstanceID = SD.SQLInstanceID
-								WHERE FileType = 'Data'
-								  AND SD.ProcessID = $ProcessID)
-						MERGE dbo.AGDatabases AS Target
-						USING (SELECT AGInstanceID, DatabaseID FROM CTE) AS Source (AGInstanceID, DatabaseID)
-							ON (Target.DatabaseID = Source.DatabaseID AND Target.AGInstanceID = Source.AGInstanceID)
-						WHEN MATCHED THEN
-							UPDATE SET LastUpdated = GetDate()
-						WHEN NOT MATCHED THEN
-						INSERT (AGInstanceID,DatabaseID,DiscoveryOn,LastUpdated) VALUES (Source.AGInstanceID, Source.DatabaseID,GetDate(),GetDate());"
+					INSERT (DatabaseID, FileType, DateCaptured, AllocatedFileSize_mb, UsedFileSize_mb) VALUES (Source.DatabaseID, Source.FileType, GetDate(), Source.AllocatedFileSize_mb, Source.UsedFileSize_mb);"
 
 			Write-StatusUpdate -Message $TSQL -IsTSQL                    
 			Invoke-SQLCMD -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
@@ -186,7 +174,7 @@ function Update-SQLOpDatabase
 						  -Query $TSQL -ErrorAction Stop
 		}
 		
-		# Step 7 : Clear Staging Table.
+		# Step 6 : Clear Staging Table.
 		$TSQL = "DELETE FROM Staging.Databases WHERE ProcessID = $ProcessID"
 		Write-StatusUpdate -Message $TSQL -IsTSQL                    
 		Invoke-SQLCMD -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
