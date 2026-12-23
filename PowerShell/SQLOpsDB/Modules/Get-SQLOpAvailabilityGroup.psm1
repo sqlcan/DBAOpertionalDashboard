@@ -3,8 +3,8 @@
 Returns AG details from the SQLOpsDB.
 
 .DESCRIPTION 
-Get-SQLOpAvailabilityGroup connects to the SQL Opertional Dashboard Database (SQLOpsDB) to retrive
-the current Availability Groups registered based on paramters passed.
+Get-SQLOpAvailabilityGroup connects to the SQL Operational Dashboard Database (SQLOpsDB) to retrieve
+the current Availability Groups registered based on parameters passed.
 
 .PARAMETER ServerInstance
 ServerName\InstanceName.

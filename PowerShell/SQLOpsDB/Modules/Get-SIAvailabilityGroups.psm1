@@ -3,8 +3,7 @@
 Get-SIAvailabilityGroups
 
 .DESCRIPTION 
-Get-SIAvailabilityGroups collects list of all availability groups and their replica
-details.
+Get-SIAvailabilityGroups collects list of all availability groups details.
 
 .PARAMETER ServerInstance
 Server instance from which to capture the jobs and their execution history..
@@ -33,7 +32,11 @@ Date       Version Comments
 2022.10.13 0.00.04 Added internal switch to allow me to return SQL Instance ID
                    when updating the AG in SQLOpsDB.
 2022.10.29 0.00.05 Refactored code for correctness.
-2022.11.25 0.00.06 Fixing cases for aliase for case sensetive servers.
+2022.11.25 0.00.06 Fixing cases for aliases for case sensitive servers.
+2026.12.22 0.00.07 Collecting more details for availability groups, creating
+                   separate command-lets for availability group replicas details,
+                   and listener details.  Added support for contained ags.
+2026.12.22 0.00.08 Added cluster name to the collected availability group details.
 #>
 function Get-SIAvailabilityGroups
 {
@@ -51,8 +54,8 @@ function Get-SIAvailabilityGroups
     }
     
     $ModuleName = 'Get-SIAvailabilityGroups'
-    $ModuleVersion = '0.00.06'
-    $ModuleLastUpdated = 'November 25, 2022'
+    $ModuleVersion = '0.00.08'
+    $ModuleLastUpdated = 'December 26, 2026'
 
     try
     {
@@ -65,35 +68,53 @@ function Get-SIAvailabilityGroups
 			$ServerInstanceObj = Get-SqlOpSQLInstance -ServerInstance $ServerInstance -Internal:$Internal
 		}
 
-        $TSQL = "WITH CTE AS (
-			SELECT AG.Group_id AS AGGuid,
-				AG.name AS AGName,
-				AR.replica_id AS ReplicaID,
-				lower(AR.replica_server_name) AS ReplicaName,
-				charindex('\',AR.replica_server_name) AS SlashLocation,
-				len(AR.replica_server_name) - charindex('\',AR.replica_server_name) AS LenInstanceName
-			FROM sys.availability_groups AG
-			JOIN sys.availability_replicas AR
-				ON AG.group_id = AR.group_id)
-			SELECT $(IF ($Internal) { "$ProcessID AS ProcessID, " })
-			       $(IF ($Internal) { "$($ServerInstanceObj.SQLInstanceID) AS SQLInstanceID, " })
-			       '$ServerInstance' AS ServerInstance,
-		            AGGuid,
-					AGName,
-					CASE WHEN SlashLocation > 0 THEN
-						SUBSTRING(ReplicaName,1,SlashLocation-1)
-					ELSE
-						ReplicaName
-					END AS ComputerName,
-					CASE WHEN SlashLocation > 0 THEN
-						SUBSTRING(ReplicaName,SlashLocation+1,LenInstanceName)
-					ELSE
-						'mssqlserver'
-					END AS InstanceName,
-					CASE WHEN (RS.role_desc IS NULL) THEN 'PRIMARY' ELSE RS.role_desc END AS ReplicaRole
-				FROM CTE C
-				LEFT JOIN sys.dm_hadr_availability_replica_states RS
-					ON C.ReplicaID = RS.replica_id"
+        $TSQL = "WITH CTE AS (SELECT
+                    c.cluster_name,
+                    ag.name AS ag_name,
+                    ag.group_id AS ag_guid,
+                    lower(ags.primary_replica) AS primary_replica,
+                    charindex('\',ags.primary_replica) AS SlashLocation,
+                    len(ags.primary_replica) - charindex('\',ags.primary_replica) AS LenInstanceName,
+                    CASE WHEN ag.failure_condition_level = 1 THEN 'OnServerDown (1)'
+                    WHEN ag.failure_condition_level = 2 THEN 'OnServerUnresponsive (2)'
+                    WHEN ag.failure_condition_level = 3 THEN 'OnCriticalServerError (3)'
+                    WHEN ag.failure_condition_level = 4 THEN 'OnModerateServerError (4)'
+                    WHEN ag.failure_condition_level = 5 THEN 'OnAnyQualifiedFailureConditions (5)' END AS failover_condition,         
+                    ag.health_check_timeout,
+                    ag.automated_backup_preference_desc,
+                    ags.synchronization_health_desc,
+                    ags.primary_recovery_health_desc,
+                    case when ag.db_failover = 0 THEN 'Server Failover' ELSE 'DB Failover' END as FailoverType, -- Supported SQL 2016+
+                    case when ag.dtc_support = 0 THEN 'No' ELSE 'Yes' END as MSDTCSupport, -- Supported SQL 2016+
+                    case when ag.is_contained = 0 THEN 'No' ELSE 'Yes' END AS ContainedAG -- Supported SQL 2022+
+                FROM sys.availability_groups AS ag
+                LEFT JOIN sys.dm_hadr_availability_group_states AS ags
+                    ON ag.group_id = ags.group_id
+                CROSS JOIN sys.dm_hadr_cluster AS c)
+                SELECT  $(IF ($Internal) { "$ProcessID AS ProcessID, " })
+                        $(IF ($Internal) { "$($ServerInstanceObj.SQLInstanceID) AS SQLInstanceID, " })
+                    '$ServerInstance' AS ServerInstance,
+                        cluster_name,
+                        ag_name,
+                        ag_guid,
+                        CASE WHEN SlashLocation > 0 THEN
+                            SUBSTRING(primary_replica,1,SlashLocation-1)
+                        ELSE
+                            primary_replica
+                        END AS ComputerName,
+                        CASE WHEN SlashLocation > 0 THEN
+                            SUBSTRING(primary_replica,SlashLocation+1,LenInstanceName)
+                        ELSE
+                            'mssqlserver'
+                        END AS InstanceName,
+                        failover_condition,
+                        health_check_timeout,
+                        automated_backup_preference_desc,
+                        synchronization_health_desc,
+                        FailoverType,
+                        MSDTCSupport,
+                        ContainedAG
+                FROM CTE"
 
 		Write-Debug $TSQL
 

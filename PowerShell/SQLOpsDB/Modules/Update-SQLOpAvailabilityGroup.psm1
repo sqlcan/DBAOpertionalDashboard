@@ -30,10 +30,12 @@ Date       Version Comments
 2016.12.13 0.00.02  Removed -Level attribute from Write-StatusUpdate
 2022.10.13 1.00.00	Rewrite full module with new standard.
 2022.10.29 1.00.02	Updated how staging table is handled.
-					Updated error expection reporting.
+					Updated error exception reporting.
 2022.10.30 1.00.04 	Changed how the AG information is updated from MERGE to
 					 UPDATE and INSERT.
 					Added handling for Process ID.
+2026.12.22 1.00.05  Changed the availability collection process and collected
+					 much more configuration details vs before.
 #>
 function Update-SQLOpAvailabilityGroup
 {
@@ -50,8 +52,8 @@ function Update-SQLOpAvailabilityGroup
     }
 
     $ModuleName = 'Update-SQLOpAvailabilityGroup'
-    $ModuleVersion = '1.00.04'
-    $ModuleLastUpdated = 'October 30, 2022'
+    $ModuleVersion = '1.00.05'
+    $ModuleLastUpdated = 'December 22, 2026'
 
     try
     {
@@ -77,81 +79,26 @@ function Update-SQLOpAvailabilityGroup
 
 		$ProcessID = $pid
 
-		$TSQL = " MERGE dbo.AGs AS Target
-					USING (SELECT DISTINCT AGName, AGGuid FROM Staging.AG WHERE ProcessID = $ProcessID) AS SOURCE (AGName, AGGuid)
-					ON (Target.AGName = Source.AGName AND Target.AGGuid = Source.AGGuid)
+		$TSQL = " MERGE dbo.AG AS Target
+					USING (SELECT DISTINCT ClusterName, AGName, AGGuid, FailOverCondition, HealthCheckTimeout, SyncHealthState, FailoverType, MSDTCSupported, ContainedAG FROM Staging.AG WHERE ProcessID = $ProcessID) AS SOURCE (ClusterName, AGName, AGGuid, FailOverCondition, HealthCheckTimeout, SyncHealthState, FailoverType, MSDTCSupported, ContainedAG)
+					ON (Target.AGName = Source.AGName and Target.ClusterName = Source.ClusterName)
 					WHEN NOT MATCHED THEN
-					INSERT (AGName, AGGuid) VALUES (Source.AGName, Source.AGGuid)
+					INSERT (ClusterName, AGName, AGGuid, FailOverCondition, HealthCheckTimeout, SyncHealthState, FailoverType, MSDTCSupported, ContainedAG) VALUES (Source.ClusterName, Source.AGName, Source.AGGuid, Source.FailOverCondition, Source.HealthCheckTimeout, Source.SyncHealthState, Source.FailoverType, Source.MSDTCSupported, Source.ContainedAG)
 					WHEN MATCHED THEN
-					UPDATE SET LastUpdated = GETDATE();"
+					UPDATE SET AGGuid = Source.AGGuid,
+							   FailOverCondition = Source.FailOverCondition,
+							   HealthCheckTimeout = Source.HealthCheckTimeout,
+							   SyncHealthState = Source.SyncHealthState,
+							   FailoverType = Source.FailoverType,
+							   MSDTCSupported = Source.MSDTCSupported,
+							   ContainedAG = Source.ContainedAG,
+					           LastUpdated = GETDATE();"
 
 		Write-StatusUpdate -Message $TSQL -IsTSQL
 
 		Invoke-Sqlcmd -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
 						-Database $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.Database `
 						-Query $TSQL
-
-		# Update the AG Instance Meta Data.
-
-		# The script below assumes AG will not be deployed on Windows Cluster.
-		# Although it is supported configuration, I have yet to see this deployed in field.
-		
-		# This code first finds the SQL Instance ID of non-current replica.
-		# Then it updates either inserts or updates the records using Merge.
-		$Primary_TSQL = "WITH OtherReplicas AS (
-			SELECT DISTINCT ComputerName, InstanceName
-			  FROM Staging.AG
-			 WHERE ServerInstance <> (CASE WHEN InstanceName = 'mssqlserver' THEN ComputerName ELSE ComputerName + '\' + InstanceName END) AND ProcessID = $ProcessID),
-		   OtherReplicaInstanceID AS (
-		   SELECT SQLInstanceID, ORep.ComputerName, ORep.InstanceName
-			 FROM OtherReplicas ORep
-			 JOIN dbo.Servers S
-			   ON ORep.ComputerName = S.ServerName
-			 JOIN dbo.SQLInstances SI
-			   ON ORep.InstanceName = SI.SQLInstanceName
-			  AND S.ServerID = SI.ServerID),
-		   FinalStagingAGData AS
-		   (
-			   SELECT B.AGID, A.ReplicaRole, ISNULL(ORI.SQLInstanceID, A.SQLInstanceID) AS SQLInstanceID
-				 FROM Staging.AG A
-				 LEFT JOIN OtherReplicaInstanceID ORI
-				   ON A.ComputerName = ORI.ComputerName
-				  AND A.InstanceName = ORI.InstanceName
-				 LEFT JOIN dbo.AGs B
-				   ON A.AGGuid = B.AGGuid
-				   AND A.AGName = B.AGName
-				 WHERE ProcessID = $ProcessID
-		   ) "
-
-		# Could not use MERGE because when matching on AGID and InstanceID it results in duplicate rows.
-		# replica role can change from one execution to another.
-
-		$TSQL = $Primary_TSQL +
-		              "UPDATE AGI
-					  SET LastUpdated = GETDATE(),
-						  ReplicaRole = SAG.ReplicaRole
-					 FROM dbo.AGInstances AGI
-					 JOIN FinalStagingAGData SAG
-					   ON AGI.AGID = SAG.AGID
-					  AND AGI.SQLInstanceID = SAG.SQLInstanceID;"
-
-		Write-StatusUpdate -Message $TSQL -IsTSQL
-
-		Invoke-Sqlcmd -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
-						-Database $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.Database `
-						-Query $TSQL
-
-		$TSQL = $Primary_TSQL +
-						"INSERT INTO dbo.AGInstances (AGID, SQLInstanceID, ReplicaRole)
-						SELECT AGID, SQLInstanceID, ReplicaRole
-						  FROM FinalStagingAGData SAG
-						 WHERE NOT EXISTS (SELECT * FROM dbo.AGInstances AGI WHERE Sag.AGID = AGI.AGID AND SAG.SQLInstanceID = AGI.SQLInstanceID)"
-  
-		  Write-StatusUpdate -Message $TSQL -IsTSQL
-  
-		  Invoke-Sqlcmd -ServerInstance $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.SQLInstance `
-						  -Database $Global:SQLOpsDBConnections.Connections.SQLOpsDBServer.Database `
-						  -Query $TSQL
 
 		$TSQL = "DELETE FROM Staging.AG WHERE ProcessID = $ProcessID"
 		Write-StatusUpdate -Message $TSQL -IsTSQL
