@@ -67,7 +67,7 @@ function Get-SQLOpSQLProperties
 						SQLVersion,
 						SQLInstanceEdition AS Edition,
 						SQLInstanceType AS [Instance Type],
-						SQLInstanceEnviornment AS Enviornment,						
+						SQLInstanceEnvironment AS Environment,						
 						SQLMajorVersion AS SQLBuild_Major,
 						SQLMinorVersion AS SQLBuild_Minor,
 						SQLInstanceBuild AS SQLBuild_Build
