@@ -46,6 +46,7 @@ Date       Version Comments
                    SSRS 2005 WMI does not expose build information, defaulted to 9.0.0.0.
 2022.10.29 0.00.19 Added Process ID for PowerShell.  To allow to run in multi-threaded env.
 				   Fixed error handling to stop after first error.
+2026.12.24 0.00.20 Minor fix for SQLAgent vs SQL Agent class name.
 #>
 function Get-SISQLService
 {
@@ -63,8 +64,8 @@ function Get-SISQLService
     }
 	
     $ModuleName = 'Get-SISQLService'
-    $ModuleVersion = '0.00.19'
-    $ModuleLastUpdated = 'October 29, 2022'
+    $ModuleVersion = '0.00.20'
+    $ModuleLastUpdated = 'December 24, 2026'
 
     try
     {
@@ -273,9 +274,9 @@ function Get-SISQLService
 			}
 
 			# SQL Agent || Default Instance
-			ElseIf ($Service.Name -LIke 'SQLServerAgent')
+			ElseIf ($Service.Name -Like 'SQLServerAgent')
 			{
-				$SQLService.Type = 'SQLAgent'
+				$SQLService.Type = 'SQL Agent'
 				$SQLService.InstanceName = 'MSSQLServer'
                 if (($SQLService.Path).IndexOf(' -i') -gt -1)
                 {
@@ -292,7 +293,7 @@ function Get-SISQLService
 			}
 
 			# SQL Agent || Named Instance
-			ElseIf ($Service.Name -LIke 'SQLAgent$*')
+			ElseIf ($Service.Name -Like 'SQLAgent$*')
 			{
 				$SQLService.Type = 'SQL Agent'
 				$SQLService.InstanceName = $($Service.Name).Substring(9)
@@ -305,7 +306,7 @@ function Get-SISQLService
 			}
 
 			# PowerBI
-			ElseIf (($Service.Name -LIke '*PowerBI*') -or ($Service.Name -LIke '*Power BI*'))
+			ElseIf (($Service.Name -Like '*PowerBI*') -or ($Service.Name -Like '*Power BI*'))
 			{
 				# Assuming PowerBI Report Server Version will always be 15.
 				$SQLService.Type = 'PowerBI (SSRS)'
