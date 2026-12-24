@@ -21,7 +21,8 @@ Get-SIServerPrincipalMembership -ServerInstance ContosSQL
 Date       Version Comments
 ---------- ------- ------------------------------------------------------------------
 2022.11.02 0.00.01 Initial Version
-2022.11.25 0.00.02 Fixing cases with aliase names for case sensetive.
+2022.11.25 0.00.02 Fixing cases with aliases names for case sensitive.
+2026.12.24 0.00.03 Added support for 'sa' as it is needed for grantor information.
 #>
 function Get-SIServerPrincipalMembership
 {
@@ -37,8 +38,8 @@ function Get-SIServerPrincipalMembership
     }
     
     $ModuleName = 'Get-SIServerPrincipalMembership'
-    $ModuleVersion = '0.00.02'
-    $ModuleLastUpdated = 'November 25, 2022'
+    $ModuleVersion = '0.00.03'
+    $ModuleLastUpdated = 'December 24, 2026'
 
     try
     {
@@ -65,7 +66,7 @@ function Get-SIServerPrincipalMembership
 					       '$ServerInstance' AS ServerInstance,
 					       *
 					  FROM CTE
-					  WHERE LoginName NOT IN ('sa','public','##MS_SQLResourceSigningCertificate##','##MS_SQLReplicationSigningCertificate##',
+					  WHERE LoginName NOT IN ('public','##MS_SQLResourceSigningCertificate##','##MS_SQLReplicationSigningCertificate##',
 					  					'##MS_SQLAuthenticatorCertificate##','##MS_PolicySigningCertificate##','##MS_SmoExtendedSigningCertificate##',
 										'##MS_PolicyTsqlExecutionLogin##','NT AUTHORITY\SYSTEM','NT SERVICE\SQLSERVERAGENT','NT SERVICE\ReportServer',
 										'NT Service\MSSQLSERVER','NT SERVICE\SQLWriter','NT SERVICE\Winmgmt','##MS_AgentSigningCertificate##',

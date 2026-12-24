@@ -25,7 +25,8 @@ Date       Version Comments
 2022.11.25 0.00.05 Return error if SQL instance is not found.
                    Check for SQL version before checking for passive replica on AG.
 				   Fixing the case sp_MSforeachdb procedure call to handle case
-				    senstive.
+				    sensitive.
+2026.12.24 0.00.06 Added "sa" account back in, as it can be grantor for accounts.
 #>
 function Get-SIDatabasePermission
 {
@@ -41,8 +42,8 @@ function Get-SIDatabasePermission
     }
     
     $ModuleName = 'Get-SIDatabasePermission'
-    $ModuleVersion = '0.00.05'
-    $ModuleLastUpdated = 'November 25, 2022'
+    $ModuleVersion = '0.00.06'
+    $ModuleLastUpdated = 'December 24, 2026'
 
     try
     {
@@ -82,7 +83,7 @@ function Get-SIDatabasePermission
 					ON PE.grantor_principal_id = DGP.principal_id
 				LEFT JOIN [?].sys.all_objects AO
 					ON PE.major_id = AO.object_id
-				WHERE DP.name NOT IN (''sa'',''##MS_SQLResourceSigningCertificate##'',''##MS_SQLReplicationSigningCertificate##'',
+				WHERE DP.name NOT IN (''##MS_SQLResourceSigningCertificate##'',''##MS_SQLReplicationSigningCertificate##'',
 									''##MS_SQLAuthenticatorCertificate##'',''##MS_PolicySigningCertificate##'',''##MS_SmoExtendedSigningCertificate##'',
 									''##MS_PolicyTsqlExecutionLogin##'',''NT AUTHORITY\SYSTEM'',''NT SERVICE\SQLSERVERAGENT'',''NT SERVICE\ReportServer'',
 									''NT Service\MSSQLSERVER'',''NT SERVICE\SQLWriter'',''NT SERVICE\Winmgmt'',''dbo'',''##MS_AgentSigningCertificate##'',

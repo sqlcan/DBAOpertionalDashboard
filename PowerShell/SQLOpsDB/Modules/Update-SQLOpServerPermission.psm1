@@ -25,6 +25,7 @@ Update-SQLOpServerPermission -ServerInstance Contoso -Data $Data
 Date        Version Comments
 ----------  ------- ------------------------------------------------------------------
 2020.11.02  0.00.01 Initial version.
+2026.12.24  0.00.02 Fixed bug on join condition for GrantorType.
 #>
 function Update-SQLOpServerPermission
 {
@@ -41,8 +42,8 @@ function Update-SQLOpServerPermission
     }
     
     $ModuleName = 'Update-SQLOpServerPermission'
-    $ModuleVersion = '0.00.01'
-    $ModuleLastUpdated = 'November 2, 2022'
+    $ModuleVersion = '0.00.02'
+    $ModuleLastUpdated = 'December 24, 2026'
 
     # Validate sql instance exists.
     $ServerInstanceObj = Get-SqlOpSQLInstance -ServerInstance $ServerInstance
@@ -87,7 +88,7 @@ function Update-SQLOpServerPermission
 								AND SP.GranteeType = GranteeSP.PrincipalType
 						LEFT JOIN Security.ServerPrincipal GrantorSP
 								ON SP.GrantorName = GrantorSP.PrincipalName
-								AND SP.GranteeType = GrantorSP.PrincipalType
+								AND SP.GrantorType = GrantorSP.PrincipalType
 					WHERE ProcessID = $ProcessID) AS Source (SQLInstanceID, GranteeID, GrantorID, ObjectType, ObjectID, Access, PermissionName)
 					ON (Target.SQLInstanceID = Source.SQLInstanceID AND 
 					    Target.GranteeID = Source.GranteeID AND 

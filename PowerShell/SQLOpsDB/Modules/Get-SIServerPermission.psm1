@@ -21,6 +21,8 @@ Get-SIServerPermission -ServerInstance ContosSQL
 Date       Version Comments
 ---------- ------- ------------------------------------------------------------------
 2022.11.02 0.00.01 Initial Version
+2026.12.24 0.00.02 No longer excluding 'sa' as SA can be grantor for permissions and 
+                   membership.
 #>
 function Get-SIServerPermission
 {
@@ -36,8 +38,8 @@ function Get-SIServerPermission
     }
     
     $ModuleName = 'Get-SIServerPermission'
-    $ModuleVersion = '0.00.01'
-    $ModuleLastUpdated = 'November 2, 2022'
+    $ModuleVersion = '0.00.02'
+    $ModuleLastUpdated = 'December 24, 2026'
 
     try
     {
@@ -61,7 +63,7 @@ function Get-SIServerPermission
 					ON PE.grantee_principal_id = SP.principal_id
 				JOIN sys.server_principals SGP
 					ON PE.grantor_principal_id = SGP.principal_id
-				WHERE SP.name NOT IN ('sa','public','##MS_SQLResourceSigningCertificate##','##MS_SQLReplicationSigningCertificate##',
+				WHERE SP.name NOT IN ('public','##MS_SQLResourceSigningCertificate##','##MS_SQLReplicationSigningCertificate##',
 										'##MS_SQLAuthenticatorCertificate##','##MS_PolicySigningCertificate##','##MS_SmoExtendedSigningCertificate##',
 										'##MS_PolicyTsqlExecutionLogin##','NT AUTHORITY\SYSTEM','NT SERVICE\SQLSERVERAGENT','NT SERVICE\ReportServer',
 										'NT Service\MSSQLSERVER','NT SERVICE\SQLWriter','NT SERVICE\Winmgmt','##MS_AgentSigningCertificate##',
