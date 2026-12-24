@@ -48,191 +48,292 @@ Date       Version Comments
 2020.03.06 0.00.10 Bug fix with how new error log collector was called.
 2020.03.09 0.00.11 Bug fix.  Changed the date field name from Date to LogDate.
 2022.10.31 0.00.13 Added Process ID and expanded error handling.
+2026.12.24 1.00.00 Complete re-write on how logs are read.
 #>
 function Get-SISQLErrorLogs
 {
-    [CmdletBinding(DefaultParameterSetName='ServerInstance')] 
-    param( 
-    [Parameter(ParameterSetName='ServerInstance',Position=0, Mandatory=$true)]
-    [Parameter(ParameterSetName='TimeSlice',Position=0, Mandatory=$true)] [string]$ServerInstance,
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ServerInstance,
 
-    [Parameter(ParameterSetName='TimeSlice',Position=1, Mandatory=$false)] [datetime]$After,
-    [Parameter(ParameterSetName='TimeSlice',Position=2, Mandatory=$false)] [datetime]$Before,
+        [Parameter(Mandatory = $true)]
+        [datetime]$After,
 
-    [Parameter(Mandatory=$false, DontShow)] [Switch]$Internal
+        [Parameter(Mandatory = $true)]
+        [datetime]$Before,
+
+        [switch]$Internal,
+
+        [int]$MaxLogSizeMB = 100,
+
+        [int]$QueryTimeout = 60,
+
+        [datetime]$Deadline = [datetime\]::MaxValue
     )
 
-    if ((Initialize-SQLOpsDB) -eq $Global:Error_FailedToComplete)
+    if ((Initialize-SQLOpsDB) -eq
+        $Global:Error_FailedToComplete)
     {
         Write-Error "Unable to initialize SQLOpsDB.  Cannot continue with collection."
         return
     }
     
     $ModuleName = 'Get-SISQLErrorLogs'
-    $ModuleVersion = '0.00.13'
-    $ModuleLastUpdated = 'October 31, 2022'
+    $ModuleVersion = '1.00.00'
+    $ModuleLastUpdated = 'December 24, 2026'
 
-    $ServerInstanceObj = Get-SqlOpSQLInstance -ServerInstance $ServerInstance -Internal:$Internal
+    Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated)"
 
-    if ($Internal)
+    if ($After -ge $Before)
     {
-        Class SQLErrorMsg {
-			[int] $ProcessID;
-            [int] $SQLInstanceID;
-            [string] $ServerInstance;
-            [datetime] $DateTimeCaptured;
-            [string] $Message;
-        }
-    }
-    else {
-        Class SQLErrorMsg_ex {
-            [string] $ServerInstance;
-            [datetime] $DateTimeCaptured;
-            [string] $Message;
-        }
+        throw "Invalid collection window."
     }
 
-    try
+    $ServerInstanceObj = Get-SqlOpSQLInstance `
+        -ServerInstance $ServerInstance `
+        -Internal:$Internal
+
+    $ErrorsToReport =
+        New-Object 'System.Collections.Generic.List[object]'
+
+    $Warnings =
+        New-Object 'System.Collections.Generic.List[string]'
+
+    $ErrorToExclude = @(17187, 35262, 34052)
+
+    $MaxSizeBytes = [long]$MaxLogSizeMB * 1MB
+
+    $Status = 'Completed'
+
+    # Enumerate once per collection.
+    $Archives = @(
+        Get-SQLErrorLogs `
+            -ServerInstance $ServerInstance `
+            -ListArchives `
+            -QueryTimeout $QueryTimeout `
+            -ErrorAction Stop
+    ) | Sort-Object ArchiveNo
+
+    if ($Archives.Count -eq 0)
     {
-        Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated)"
+        throw "No SQL Server error log archives returned."
+    }
 
-        if (([String]::IsNullOrEmpty($After)) -and (([String]::IsNullOrEmpty($Before))))
-        {
-            $SQLErrorLogs = Get-SqlErrorLogs -ServerInstance $ServerInstance
-        }
-        elseif (!([String]::IsNullOrEmpty($After)) -and (([String]::IsNullOrEmpty($Before))))
-        {
-            $SQLErrorLogs = Get-SqlErrorLogs -ServerInstance $ServerInstance -After $After
-        }
-        elseif (([String]::IsNullOrEmpty($After)) -and (!([String]::IsNullOrEmpty($Before))))
-        {
-            $SQLErrorLogs = Get-SqlErrorLogs -ServerInstance $ServerInstance -Before $Before
-        }
-        else
-        {
-            $SQLErrorLogs = Get-SqlErrorLogs -ServerInstance $ServerInstance -After $After -Before $Before
-        }
+    # Archive timestamps represent approximate creation
+    # boundaries. Archive 0 is the current log.
+    for ($i = 0; $i -lt $Archives.Count; $i++)
+    {
+        $Archive = $Archives[$i]
+        $ArchiveNo = [int]$Archive.ArchiveNo
 
-        $CaptureNextLine = $false
-        $CompleteMsg = ''
-        <#
-            This list will most likely grow over time. Might be worth while to make this a configuration option
-            to make it easier to modify which errors are worth tracking.
+        $ArchiveStart = [datetime]$Archive.LastModified
+        $ArchiveEnd = [datetime\]::MaxValue
 
-            17187 - SQL Server is not ready to accept new client connections. Wait a few minutes before trying again.
-            34052 - Open Message (e.g. Policy Check failed).
-            35262 - Skipping the default startup of database '%.*ls' because the database belongs to an availability group.
-
-        #>
-        $ErrorToExclude = @(17187,35262,34052)
-        
-        $ErrorsToReport = @()
-
-        ForEach ($Msg in $SQLErrorLogs)
+        if ($ArchiveNo -ne 0)
         {
-            if ($CaptureNextLine)
+            $Newer = @(
+                $Archives |
+                    Where-Object {
+                        [int]$_.ArchiveNo -lt $ArchiveNo
+                    } |
+                    Sort-Object ArchiveNo -Descending |
+                    Select-Object -First 1
+            )
+
+            if ($Newer.Count -gt 0)
             {
+                $ArchiveEnd =
+                    [datetime]$Newer[0].LastModified
+            }
+        }
 
-                $CompleteMsg = [String]::Concat($CompleteMsg,' | ',$Msg.Text)
+        # Ignore archives outside the requested interval.
+        if (($ArchiveStart -ge $Before) -or
+            ($ArchiveEnd -lt $After))
+        {
+            continue
+        }
+
+        if ((Get-Date) -ge $Deadline)
+        {
+            $Status = 'Partial'
+            $Warnings.Add(
+                "Collection budget exhausted. Remaining archives skipped."
+            )
+            break
+        }
+
+        $SizeBytes = [long]$Archive.SizeBytes
+
+        if ($SizeBytes -gt $MaxSizeBytes)
+        {
+            $Status = 'Partial'
+
+            $Warnings.Add(
+                "Archive ERRORLOG.$ArchiveNo skipped. " +
+                "Size: $([math\]::Round($SizeBytes / 1MB, 2)) MB. " +
+                "Limit: $MaxLogSizeMB MB. " +
+                "Instance: $ServerInstance."
+            )
+
+            continue
+        }
+
+        # Read the entire requested overlap in one call.
+        $ReadStart = $After
+        $ReadEnd = $Before
+
+        if ($ArchiveStart -gt $ReadStart)
+        {
+            $ReadStart = $ArchiveStart
+        }
+
+        if ($ArchiveEnd -lt $ReadEnd)
+        {
+            $ReadEnd = $ArchiveEnd
+        }
+
+        if ($ReadStart -ge $ReadEnd)
+        {
+            continue
+        }
+
+        $RemainingSeconds = [int][math\]::Floor(
+            ($Deadline - (Get-Date)).TotalSeconds
+        )
+
+        if ($RemainingSeconds -le 0)
+        {
+            $Status = 'Partial'
+            $Warnings.Add(
+                "Collection budget exhausted before ERRORLOG.$ArchiveNo."
+            )
+            break
+        }
+
+        $EffectiveTimeout = [math\]::Min(
+            $QueryTimeout, $RemainingSeconds
+        )
+
+        try
+        {
+            $Messages = @(
+                Get-SQLErrorLogs `
+                    -ServerInstance $ServerInstance `
+                    -ArchiveNo $ArchiveNo `
+                    -After $ReadStart `
+                    -Before $ReadEnd `
+                    -QueryTimeout $EffectiveTimeout `
+                    -ErrorAction Stop
+            )
+        }
+        catch
+        {
+            # Timeout or archive rotation is an unexpected
+            # failure, not an accepted size-based skip.
+            throw "Failed reading ERRORLOG.$ArchiveNo on " +
+                  "$ServerInstance : $($_.Exception.Message)"
+        }
+
+        $PendingMessage = $null
+        $PendingDate = $null
+
+        foreach ($Msg in $Messages)
+        {
+            $Text = [string]$Msg.Text
+            $CaptureMsg = $false
+
+            # Finish a pending multiline error.
+            if ($null -ne $PendingMessage)
+            {
+                $CombinedMessage =
+                    $PendingMessage + ' | ' + $Text
+
+                $Event = [ordered]@{
+                    ServerInstance = $ServerInstance
+                    DateTimeCaptured = $PendingDate
+                    Message = $CombinedMessage
+                }
 
                 if ($Internal)
                 {
-                    $ErrorToReport = New-Object SQLErrorMsg
-                    $ErrorToReport.Message = $CompleteMsg
-                    $ErrorToReport.DateTimeCaptured = $Msg.LogDate
-                    $ErrorToReport.ServerInstance = $Msg.ServerInstance
-                    $ErrorToReport.SQLInstanceID = $ServerInstanceObj.SQLInstanceID
-					$ErrorToReport.ProcessID = $pid
-                }
-                else {
-                    $ErrorToReport = New-Object SQLErrorMsg_ex
-                    $ErrorToReport.Message = $CompleteMsg
-                    $ErrorToReport.DateTimeCaptured = $Msg.LogDate
-                    $ErrorToReport.ServerInstance = $Msg.ServerInstance                   
+                    $Event['ProcessID'] = $PID
+                    $Event['SQLInstanceID'] =
+                        $ServerInstanceObj.SQLInstanceID
                 }
 
-                $ErrorsToReport += $ErrorToReport
+                $ErrorsToReport.Add(
+                    [pscustomobject]$Event
+                )
 
-                $CompleteMsg = ''
-                $CaptureNextLine = $false
+                $PendingMessage = $null
+                $PendingDate = $null
+
+                continue
             }
-        
-            if ($Msg.Text -match 'Error:\s(?<ErrorNumber>\d*).*Severity:\s(\d*).*State:\s(\d*)')
+
+            if ($Text -match
+                'Error:\s*(\d+).*Severity:\s*(\d+).*State:\s*(\d+)')
             {
-        
-                if ($Matches.ErrorNumber -inotin $ErrorToExclude)
+                $ErrorNumber = [int]$Matches[1]
+
+                if ($ErrorNumber -notin $ErrorToExclude)
                 {
-                    $CompleteMsg = $Msg.Text
-                    $CaptureNextLine = $true
+                    $PendingMessage = $Text
+                    $PendingDate = $Msg.LogDate
                 }
-        
-                $Matches = $null
+
+                continue
             }
-            elseif ($Msg.Text -like 'A significant part of sql server process memory has been paged out.*')
+
+            if (
+                $Text -like 'A significant part of sql server process memory has been paged out.*' -or
+                $Text -like 'AppDomain*due to memory pressure*' -or
+                $Text -like 'SQL Server has encountered*occurrence(s) of I/O requests taking longer than*' -or
+                $Text -like 'Process ID*was killed by hostname*' -or
+                $Text -like '*Stack Dump*'
+            )
             {
                 $CaptureMsg = $true
             }
-            elseif ($Msg.Text -like 'AppDomain*due to memory pressure*')
-            {
-                $CaptureMsg = $true
-            }
-            elseif ($Msg.Text -like 'SQL Server has encountered*occurrence(s) of I/O requests taking longer than*')
-            {
-                $CaptureMsg = $true
-            }
-            elseif ($Msg.Text -like 'Process ID*was killed by hostname*')
-            {
-                $CaptureMsg = $true
-            }
-            elseif ($Msg.Text -like '*Stack Dump*')
-            {
-                $CaptureMsg = $true
-            }
-        
+
             if ($CaptureMsg)
             {
-                $ErrorToReport = New-Object SQLErrorMsg
+                $Event = [ordered]@{
+                    ServerInstance = $ServerInstance
+                    DateTimeCaptured = $Msg.LogDate
+                    Message = $Text
+                }
 
                 if ($Internal)
                 {
-                    $ErrorToReport = New-Object SQLErrorMsg
-                    $ErrorToReport.Message = $Msg.Text
-                    $ErrorToReport.DateTimeCaptured = $Msg.LogDate
-                    $ErrorToReport.ServerInstance = $Msg.ServerInstance
-                    $ErrorToReport.SQLInstanceID = $ServerInstanceObj.SQLInstanceID
-					$ErrorToReport.ProcessID = $pid
-                }
-                else {
-                    $ErrorToReport = New-Object SQLErrorMsg_ex
-                    $ErrorToReport.Message = $Msg.Text
-                    $ErrorToReport.DateTimeCaptured = $Msg.LogDate
-                    $ErrorToReport.ServerInstance = $Msg.ServerInstance                   
+                    $Event['ProcessID'] = $PID
+                    $Event['SQLInstanceID'] =
+                        $ServerInstanceObj.SQLInstanceID
                 }
 
-                $ErrorsToReport += $ErrorToReport
-                $CaptureMsg = $false
+                $ErrorsToReport.Add(
+                    [pscustomobject]$Event
+                )
             }
         }
-        
-        Write-Output $ErrorsToReport
-    }
-    catch [System.Data.SqlClient.SqlException]
-    {
-        if ($($_.Exception.Message) -like '*Could not open a connection to SQL Server*')
+
+        if ($null -ne $PendingMessage)
         {
-            Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated) - Cannot connect to $ServerInstance." -WriteToDB
+            # Do not silently discard an incomplete error.
+            $Status = 'Partial'
+            $Warnings.Add(
+                "Incomplete multiline error at end of ERRORLOG.$ArchiveNo."
+            )
         }
-        else
-        {
-            Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated) - SQL Exception" -WriteToDB
-            Write-StatusUpdate -Message "[$($_.Exception.GetType().FullName)]: $($_.Exception.Message)" -WriteToDB
-        }
-        Write-Output $Global:Error_FailedToComplete
     }
-    catch
-    {
-        Write-StatusUpdate -Message "$ModuleName [Version $ModuleVersion] - Last Updated ($ModuleLastUpdated) - Unhandled Exception" -WriteToDB
-        Write-StatusUpdate -Message "[$($_.Exception.GetType().FullName)]: $($_.Exception.Message)" -WriteToDB
-        Write-Output $Global:Error_FailedToComplete
+
+    return [pscustomobject]@{
+        Status = $Status
+        WindowStart = $After
+        WindowEnd = $Before
+        Errors = $ErrorsToReport.ToArray()
+        Warnings = $Warnings.ToArray()
     }
 }
